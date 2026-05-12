@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Incubator IoT Dashboard - Local Preview</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Socket.IO REMOVED — incompatible with ESP32 WebSocketsServer -->
+    <!-- Using native WebSocket instead -->
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', 'Poppins', 'Inter', sans-serif;
+        }
+        body {
+            background: linear-gradient(135deg, #0a0f1e 0%, #0c1222 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        /* Header */
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+        }
+        .header h1 {
+            font-size: 2.2rem;
+            background: linear-gradient(135deg, #ffffff, #00c6fb);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            letter-spacing: -0.5px;
+        }
+        .header p {
+            color: #6c86a3;
+            margin-top: 8px;
+        }
+        /* Grid */
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 24px;
+            margin-bottom: 30px;
+        }
+        /* Cards */
+        .card {
+            background: rgba(18, 25, 45, 0.7);
+            backdrop-filter: blur(10px);
+            border-radius: 28px;
+            padding: 24px;
+            border: 1px solid rgba(0, 198, 251, 0.2);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+            transition: transform 0.2s ease;
+        }
+        .card:hover {
+            transform: translateY(-5px);
+            border-color: rgba(0, 198, 251, 0.5);
+        }
+        .card-title {
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            color: #8eaccf;
+            margin-bottom: 16px;
+        }
+        /* Gauges */
+        .gauge {
+            text-align: center;
+        }
+        .gauge-value {
+            font-size: 3.5rem;
+            font-weight: 700;
+        }
+        .gauge-unit {
+            font-size: 1rem;
+            color: #8eaccf;
+        }
+        /* Temperature colors */
+        .temp-normal { color: #2ecc71; text-shadow: 0 0 10px #2ecc7180; }
+        .temp-warning { color: #f39c12; text-shadow: 0 0 10px #f39c1280; }
+        .temp-danger { color: #e74c3c; text-shadow: 0 0 10px #e74c3c80; }
+        .humidity-color { color: #3498db; text-shadow: 0 0 10px #3498db80; }
+        /* LED Indicator */
+        .led-indicator {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-top: 10px;
+        }
+        .led-bulb {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: #2c3e50;
+            box-shadow: 0 0 5px rgba(0,0,0,0.5);
+            transition: all 0.2s;
+        }
+        .led-bulb.on {
+            background: #f1c40f;
+            box-shadow: 0 0 20px #f1c40f;
+        }
+        .led-bulb.off {
+            background: #2c3e50;
+            box-shadow: none;
+        }
+        .led-text {
+            font-weight: 600;
+            font-size: 1.2rem;
+        }
+        /* Status Badge */
+        .status-badge {
+            display: inline-block;
+            padding: 6px 14px;
+            border-radius: 40px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-top: 12px;
+        }
+        .status-normal { background: #2ecc7122; color: #2ecc71; border: 1px solid #2ecc71; }
+        .status-warning { background: #f39c1222; color: #f39c12; border: 1px solid #f39c12; }
+        .status-danger { background: #e74c3c22; color: #e74c3c; border: 1px solid #e74c3c; }
+        /* Chart container */
+        .chart-card {
+            grid-column: span 2;
+        }
+        canvas {
+            max-height: 300px;
+            width: 100%;
+        }
+        /* Alert */
+        .alert-bar {
+            background: #e74c3c22;
+            border-left: 4px solid #e74c3c;
+            padding: 12px 20px;
+            border-radius: 12px;
+            margin-top: 20px;
+            color: #ff8a7a;
+            display: none;
+        }
+        /* Simulator Controls */
+        .simulator-card {
+            background: rgba(18, 25, 45, 0.9);
+            border: 1px solid #00c6fb44;
+            margin-top: 20px;
+        }
+        .simulator-controls {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            margin-top: 15px;
+        }
+        .sim-btn {
+            background: #1e2a44;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 40px;
+            color: white;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        .sim-btn:hover {
+            background: #00c6fb;
+            color: #0a0f1e;
+        }
+        /* Responsive */
+        @media (max-width: 768px) {
+            .gauge-value { font-size: 2.2rem; }
+            .card { padding: 18px; }
+            .chart-card { grid-column: span 1; }
+        }
+        footer {
+            text-align: center;
+            color: #3a506c;
+            margin-top: 40px;
+            font-size: 0.8rem;
+        }
+        .ip-config {
+            margin-top: 15px;
+            padding: 10px;
+            background: #1e2a44;
+            border-radius: 12px;
+        }
+        .ip-config input {
+            background: #0a0f1e;
+            border: 1px solid #00c6fb;
+            padding: 8px 12px;
+            border-radius: 8px;
+            color: white;
+            width: 200px;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>🥚 IOT BASE INCUBATOR</h1>
+        <p>Real-time monitoring | Automatic temperature control | WebSocket live data</p>
+    </div>
+
+    <div class="dashboard-grid">
+        <!-- Temperature Card -->
+        <div class="card">
+            <div class="card-title">🌡️ CURRENT TEMPERATURE</div>
+            <div class="gauge">
+                <span class="gauge-value" id="tempValue">--</span>
+                <span class="gauge-unit">°C</span>
+            </div>
+            <div id="tempStatusBadge" class="status-badge status-normal">Normal</div>
+        </div>
+
+        <!-- Humidity Card -->
+        <div class="card">
+            <div class="card-title">💧 HUMIDITY</div>
+            <div class="gauge">
+                <span class="gauge-value humidity-color" id="humValue">--</span>
+                <span class="gauge-unit">%</span>
+            </div>
+            <div style="margin-top: 12px; font-size:0.8rem; color:#8eaccf;">Optimal: 45-60%</div>
+        </div>
+
+        <!-- LED Status Card -->
+        <div class="card">
+            <div class="card-title">💡 HEATER / LED STATUS</div>
+            <div class="led-indicator">
+                <div class="led-bulb off" id="ledBulb"></div>
+                <span class="led-text" id="ledStatusText">OFF</span>
+            </div>
+            <div style="font-size:0.75rem; color:#6c86a3; margin-top:10px;">
+                Auto: >38°C → OFF &nbsp;|&nbsp; ≤35°C → ON
+            </div>
+        </div>
+
+        <!-- Heat Detector Card -->
+        <div class="card">
+            <div class="card-title">🔥 HEAT DETECTOR</div>
+            <div class="gauge-value" id="heatStatus" style="font-size:1.8rem;">--</div>
+            <div id="heatDesc" style="font-size:0.8rem; color:#aaa;">Monitoring...</div>
+        </div>
+    </div>
+
+    <!-- Chart Card -->
+    <div class="card chart-card">
+        <div class="card-title">📈 LIVE TEMPERATURE HISTORY</div>
+        <canvas id="tempChart"></canvas>
+    </div>
+
+    <!-- Alert Warning -->
+    <div id="alertBox" class="alert-bar">
+        ⚠️ HIGH TEMPERATURE WARNING! Exceeds 38°C. LED turned OFF.
+    </div>
+
+    <!-- ESP32 Connection Config (for local testing) -->
+    <div class="card simulator-card">
+        <div class="card-title">🔌 CONNECT TO ESP32</div>
+        <div class="ip-config">
+            <label>ESP32 IP Address: </label>
+            <input type="text" id="espIp" placeholder="192.168.1.100" value="192.168.1.100">
+            <button class="sim-btn" onclick="connectToESP32()">Connect</button>
+            <button class="sim-btn" onclick="startSimulator()">Use Demo Mode</button>
+        </div>
+        <div style="font-size:0.75rem; color:#6c86a3; margin-top:10px;">
+            ⚡ Make sure ESP32 is powered and on same WiFi network. Port 81 must be open.
+        </div>
+    </div>
+
+    <footer>
+        ESP32 | DHT11 | Automatic Incubator Controller | WebSocket Realtime
+    </footer>
+</div>
+
+<script>
+    // ═══════════════════════════════════════════
+    //  ESP32 IP — hardcoded from Serial Monitor
+    // ═══════════════════════════════════════════
+    const ESP32_IP = "10.104.239.254"; // ← Your actual ESP32 IP
+
+    let ws = null;
+    let reconnectTimer = null;
+    let chart;
+    let simulatorInterval = null;
+
+    // ── Connection status indicator (bottom-right corner) ──
+    const CONN_STATUS_ID = '.simulator-card .ip-config';
+
+    function setStatus(color, text) {
+        const el = document.querySelector('.simulator-card .ip-config');
+        if (el) el.style.borderLeft = `3px solid ${color}`;
+        console.log(`[WS Status] ${text}`);
+    }
+
+    // ── Chart initialization (unchanged) ──────────────────
+    function initChart() {
+        const ctx = document.getElementById('tempChart').getContext('2d');
+        chart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Temperature (°C)',
+                    data: [],
+                    borderColor: '#00c6fb',
+                    backgroundColor: 'rgba(0,198,251,0.1)',
+                    borderWidth: 3,
+                    pointRadius: 4,
+                    pointBackgroundColor: '#00c6fb',
+                    tension: 0.3,
+                    fill: true
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                plugins: { legend: { labels: { color: '#fff' } } },
+                scales: {
+                    y: { grid: { color: '#1e2a44' }, title: { display: true, text: '°C', color: '#aaa' } },
+                    x: { grid: { color: '#1e2a44' }, ticks: { color: '#ccc' } }
+                }
+            }
+        });
+    }
+
+    // ── Dashboard UI update (unchanged logic) ─────────────
+    function updateDashboard(data) {
+        let temp = data.temp;
+        let tempElem = document.getElementById('tempValue');
+        tempElem.innerText = temp.toFixed(1);
+        tempElem.className = 'gauge-value';
+        if (temp >= 38) tempElem.classList.add('temp-danger');
+        else if (temp > 35) tempElem.classList.add('temp-warning');
+        else tempElem.classList.add('temp-normal');
+
+        let badge = document.getElementById('tempStatusBadge');
+        if (temp >= 38) {
+            badge.innerText = '🔥 High Temperature';
+            badge.className = 'status-badge status-danger';
+            document.getElementById('alertBox').style.display = 'block';
+        } else if (temp > 35) {
+            badge.innerText = '⚠️ Warning Zone';
+            badge.className = 'status-badge status-warning';
+            document.getElementById('alertBox').style.display = 'none';
+        } else {
+            badge.innerText = '✅ Normal';
+            badge.className = 'status-badge status-normal';
+            document.getElementById('alertBox').style.display = 'none';
+        }
+
+        document.getElementById('humValue').innerText = (data.hum || 50).toFixed(1);
+
+        let ledOn = data.led;
+        let bulb = document.getElementById('ledBulb');
+        let ledText = document.getElementById('ledStatusText');
+        if (ledOn) {
+            bulb.className = 'led-bulb on';
+            ledText.innerText = 'ON (Heating)';
+            ledText.style.color = '#f39c12';
+        } else {
+            bulb.className = 'led-bulb off';
+            ledText.innerText = 'OFF (Idle)';
+            ledText.style.color = '#8eaccf';
+        }
+
+        let heatDiv = document.getElementById('heatStatus');
+        let heatDesc = document.getElementById('heatDesc');
+        if (temp >= 38) {
+            heatDiv.innerText = '🔥 OVERHEAT';
+            heatDiv.style.color = '#e74c3c';
+            heatDesc.innerText = 'LED is OFF - Cooling down';
+        } else if (temp > 35) {
+            heatDiv.innerText = '⚠️ WARM';
+            heatDiv.style.color = '#f39c12';
+            heatDesc.innerText = 'Approaching high limit';
+        } else {
+            heatDiv.innerText = '✅ NORMAL';
+            heatDiv.style.color = '#2ecc71';
+            heatDesc.innerText = 'Within safe range';
+        }
+
+        let now = new Date().toLocaleTimeString();
+        if (chart.data.labels.length > 20) {
+            chart.data.labels.shift();
+            chart.data.datasets[0].data.shift();
+        }
+        chart.data.labels.push(now);
+        chart.data.datasets[0].data.push(temp);
+        chart.update();
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //  FIXED connectToESP32() — now uses NATIVE WebSocket
+    //  Compatible with ESP32 WebSocketsServer.h broadcastTXT()
+    // ══════════════════════════════════════════════════════════
+    function connectToESP32() {
+        // Stop simulator if running
+        if (simulatorInterval) {
+            clearInterval(simulatorInterval);
+            simulatorInterval = null;
+        }
+        // Stop any existing auto-reconnect
+        if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+        }
+        // Close existing WebSocket cleanly
+        if (ws) {
+            ws.onclose = null; // prevent reconnect loop
+            ws.close();
+            ws = null;
+        }
+
+        const ip = (document.getElementById('espIp').value.trim()) || ESP32_IP;
+        document.getElementById('espIp').value = ip; // show IP in input box
+
+        // ✅ CORRECT: native WebSocket on port 81 (matches ESP32 WebSocketsServer(81))
+        const wsUrl = `ws://${ip}:81`;
+        console.log(`[WS] Connecting to ${wsUrl}`);
+        setStatus('#00c6fb', 'Connecting...');
+
+        ws = new WebSocket(wsUrl);
+
+        // ── Connected ────────────────────────────────────────
+        ws.onopen = function () {
+            console.log('[WS] ✅ Connected to ESP32!');
+            setStatus('#2ecc71', 'Connected');
+        };
+
+        // ── Message received from ESP32 ──────────────────────
+        // ESP32 sends: {"temp":36.5,"hum":65.2,"led":true}
+        ws.onmessage = function (event) {
+            try {
+                const data = JSON.parse(event.data);
+                // data.temp, data.hum, data.led — matches broadcastData() in your .ino
+                updateDashboard(data);
+                console.log('[WS] 📊 Data:', data);
+            } catch (e) {
+                console.warn('[WS] JSON parse error:', e, event.data);
+            }
+        };
+
+        // ── Disconnected — auto-reconnect after 4s ───────────
+        ws.onclose = function (event) {
+            console.log(`[WS] ❌ Disconnected (code ${event.code}). Retrying in 4s...`);
+            setStatus('#e74c3c', 'Disconnected');
+            reconnectTimer = setTimeout(() => connectToESP32(), 4000);
+        };
+
+        // ── Error ────────────────────────────────────────────
+        ws.onerror = function () {
+            console.log('[WS] Connection error — check IP and WiFi');
+            setStatus('#e74c3c', 'Error');
+            // onclose will fire after onerror, triggering auto-reconnect
+        };
+    }
+
+    // ── Demo / Simulator mode (unchanged) ─────────────────
+    function startSimulator() {
+        if (ws) {
+            ws.onclose = null;
+            ws.close();
+            ws = null;
+        }
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        if (simulatorInterval) clearInterval(simulatorInterval);
+
+        let simTemp = 36.5, simHum = 55, simLed = false;
+
+        function simulateData() {
+            simTemp += (Math.random() - 0.5) * 0.3;
+            simTemp = Math.min(42, Math.max(32, simTemp));
+            if (simTemp >= 38) simLed = false;
+            else if (simTemp <= 35) simLed = true;
+            simHum += (Math.random() - 0.5) * 1;
+            simHum = Math.min(70, Math.max(40, simHum));
+            updateDashboard({ temp: simTemp, hum: simHum, led: simLed });
+        }
+
+        simulateData();
+        simulatorInterval = setInterval(simulateData, 2000);
+        setStatus('#f39c12', 'Demo Mode');
+    }
+
+    window.onload = () => {
+        initChart();
+        // Pre-fill IP input with known ESP32 address
+        document.getElementById('espIp').value = ESP32_IP;
+        // Auto-connect to ESP32 immediately — no simulator on startup
+        connectToESP32();
+    };
+</script>
+</body>
+</html>
